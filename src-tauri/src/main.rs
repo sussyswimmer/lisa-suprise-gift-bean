@@ -368,7 +368,7 @@ fn hook_script(sidecar: &Path, include_content: bool) -> String {
     let sidecar = sidecar.to_string_lossy().replace('\'', "'\\''");
     let content = if include_content { "content" } else { "status" };
     format!(
-        "#!/bin/sh\nset -eu\npgrep -f 'bean-claude-observer --mode observe' >/dev/null 2>&1 || exit 0\nexec '{sidecar}' --claude-code-hook \"$1\" {content}\n"
+        "#!/bin/sh\nset -eu\n/usr/bin/pgrep -f 'bean-claude-observer --mode observe' >/dev/null 2>&1 || exit 0\nexec '{sidecar}' --claude-code-hook \"$1\" {content}\n"
     )
 }
 

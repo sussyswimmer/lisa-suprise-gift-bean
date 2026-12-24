@@ -918,7 +918,8 @@ if args.contains("--self-test") {
                "Opening a new chat must not celebrate the previous one")
   try Data("leftover prompt\n".utf8).write(to: claudeCodeEventsURL)
   discardLeftoverEvents()
-  precondition(try Data(contentsOf: claudeCodeEventsURL).isEmpty, "Leftover events must not stay on disk")
+  let leftovers = try Data(contentsOf: claudeCodeEventsURL)
+  precondition(leftovers.isEmpty, "Leftover events must not stay on disk")
   lastEmitted = nil
   precondition(hookStatus("attention_needed", input: Data(#"{"notification_type":"idle_prompt"}"#.utf8)) == "idle")
   precondition(hookStatus("attention_needed", input: Data(#"{"notification_type":"permission_prompt"}"#.utf8)) == "attention_needed")
