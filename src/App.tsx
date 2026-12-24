@@ -27,7 +27,7 @@ import {
   nextStateFromEvent,
   reducer,
 } from "./state";
-import { isBeanDesktop, playTone } from "./platform";
+import { installClaudeCodeHooks, isBeanDesktop, playTone } from "./platform";
 import { chatKey, visibleChats } from "./chats";
 import { BeanStatus, onMessageToBean, sendFromBean } from "./settingsBus";
 import {
@@ -227,9 +227,9 @@ export default function App() {
     }
   }, []);
 
-  // Apply the update that arrived during a celebration as soon as it ends.
+  // End the celebration, applying the update that arrived during it, if any.
   useEffect(() => {
-    if (state.beanState !== "happy" || !state.heldEvent) return;
+    if (state.beanState !== "happy") return;
     const remaining =
       Date.parse(state.preferences.lastCompletedAt) +
       CELEBRATION_HOLD_MS -
@@ -324,9 +324,7 @@ export default function App() {
 
   useEffect(() => {
     if (!isBeanDesktop() || !state.preferences.welcomeShown) return;
-    void invoke("install_claude_code_hooks", {
-      includeContent: showContent,
-    }).catch((error) =>
+    void installClaudeCodeHooks(showContent).catch((error) =>
       setAccessMessage(
         `Claude Code hooks could not be installed: ${String(error)}`,
       ),
@@ -367,9 +365,7 @@ export default function App() {
     connectionRequested.current = true;
     try {
       try {
-        await invoke("install_claude_code_hooks", {
-          includeContent: showContent,
-        });
+        await installClaudeCodeHooks(showContent);
       } catch (error) {
         setAccessMessage(
           `Claude Code hooks could not be installed: ${String(error)}`,
@@ -425,9 +421,7 @@ export default function App() {
         return;
       }
       if (!state.paused) await invoke("start_observer", {});
-      await invoke("install_claude_code_hooks", {
-        includeContent: showContent,
-      });
+      await installClaudeCodeHooks(showContent);
       const observed = await invoke<ClaudeEvent>("get_connection_status");
       dispatch({ type: "claudeEvent", event: observed });
       setAccessMessage(connectionMessage(observed));

@@ -154,6 +154,18 @@ export function reducer(state: CompanionState, action: Action): CompanionState {
     case "setPaused":
       return {
         ...state,
+        // Nothing reports while Bean is paused, so what she was showing would
+        // otherwise stay on screen and come back, out of date, on resume.
+        ...(action.paused === state.paused
+          ? {}
+          : {
+              beanState: "idle" as const,
+              heldEvent: null,
+              preview: null,
+              chats: [],
+              unavailable: false,
+              unavailableReason: null,
+            }),
         paused: action.paused,
         preferences: { ...state.preferences, paused: action.paused },
         statusText: action.paused ? "Bean is paused" : "Observing Claude again",
@@ -249,13 +261,21 @@ export function reducer(state: CompanionState, action: Action): CompanionState {
     }
 
     case "releaseHeld":
-      return state.heldEvent && state.beanState === "happy"
-        ? nextStateFromEvent(
-            state.heldEvent,
-            { ...state, heldEvent: null },
-            { afterCelebration: true },
-          )
-        : state;
+      if (state.beanState !== "happy") return state;
+      // With Claude Desktop closed nothing follows a finished Claude Code
+      // turn, so the celebration has to end by itself.
+      if (!state.heldEvent)
+        return {
+          ...state,
+          beanState: "idle",
+          statusText: "Waiting and watching",
+          preview: null,
+        };
+      return nextStateFromEvent(
+        state.heldEvent,
+        { ...state, heldEvent: null },
+        { afterCelebration: true },
+      );
 
     case "resetForSession":
       return {

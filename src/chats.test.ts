@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   ChatActivity,
   DONE_VISIBLE_MS,
+  FAILED_VISIBLE_MS,
   chatName,
   updateChats,
   visibleChats,
@@ -83,6 +84,48 @@ describe("chats Bean follows", () => {
     expect(
       visibleChats(chats, now + DONE_VISIBLE_MS, null).map(chatName),
     ).toEqual(["Claude Code", "Busy"]);
+  });
+
+  it("keeps a failed session visible while another chat works", () => {
+    const chats = apply(
+      event("working", "chat/a", 0, { title: "Econ IA" }),
+      event("working", "s1", 1, { source: "claude_code", title: "bean" }),
+      event("failed", "s1", 2, { source: "claude_code" }),
+      event("working", "chat/a", 3, { title: "Econ IA" }),
+    );
+    const now = Date.parse(at(3));
+    expect(visibleChats(chats, now, "desktop:chat/a")).toMatchObject([
+      { title: "bean", status: "failed" },
+      { title: "Econ IA", status: "working" },
+    ]);
+    // It goes away on its own, or as soon as the session runs again.
+    expect(
+      visibleChats(chats, Date.parse(at(2)) + FAILED_VISIBLE_MS, null).map(
+        chatName,
+      ),
+    ).toEqual(["Econ IA"]);
+    expect(
+      updateChats(
+        chats,
+        event("working", "s1", 4, { source: "claude_code" }),
+      ).find((chat) => chat.title === "bean")?.status,
+    ).toBe("working");
+  });
+
+  it("replaces the nameless line once Claude names a new chat", () => {
+    const chats = apply(
+      event("working", null, 0),
+      event("working", "chat/new", 2, { title: "Trip ideas" }),
+    );
+    expect(chats.map(chatName)).toEqual(["Trip ideas"]);
+  });
+
+  it("keeps a nameless chat while only Claude Code reports", () => {
+    const chats = apply(
+      event("working", null, 0),
+      event("working", "s1", 1, { source: "claude_code", title: "bean" }),
+    );
+    expect(chats.map(chatName)).toEqual(["Claude", "bean"]);
   });
 
   it("forgets a background chat after a while, but not the one on screen", () => {

@@ -235,6 +235,24 @@ describe("completion celebration", () => {
     expect(after.session).toBe("code-1");
     expect(after.heldEvent).toBeNull();
   });
+  it("ends the celebration even when nothing else arrives", () => {
+    const happy = reducer(initialState, {
+      type: "claudeEvent",
+      event: completed,
+    });
+    const after = reducer(happy, { type: "releaseHeld" });
+    expect(after.beanState).toBe("idle");
+    expect(after.statusText).toBe("Waiting and watching");
+    // The same completion, read again from the backend, stays celebrated.
+    expect(
+      reducer(after, { type: "claudeEvent", event: completed }).beanState,
+    ).toBe("idle");
+    const working = reducer(initialState, {
+      type: "claudeEvent",
+      event: { ...completed, status: "working" },
+    });
+    expect(reducer(working, { type: "releaseHeld" })).toBe(working);
+  });
   it("shows a streamed reply as work in progress", () => {
     const replying = reducer(initialState, {
       type: "claudeEvent",
@@ -308,6 +326,19 @@ describe("persisted controls and event ordering", () => {
         event,
       }).beanState,
     ).toBe("thinking");
+  });
+  it("forgets what it was showing when paused", () => {
+    const working = reducer(initialState, { type: "claudeEvent", event });
+    expect(working.chats).toHaveLength(1);
+    const paused = reducer(working, { type: "setPaused", paused: true });
+    expect(paused).toMatchObject({
+      beanState: "idle",
+      chats: [],
+      preview: null,
+      statusText: "Bean is paused",
+    });
+    const resumed = reducer(paused, { type: "setPaused", paused: false });
+    expect(resumed).toMatchObject({ beanState: "idle", chats: [] });
   });
   it("enables sound without changing the activity animation", () => {
     const working = reducer(initialState, { type: "claudeEvent", event });

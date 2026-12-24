@@ -6,7 +6,8 @@ edition = "2021"
 
 [dependencies]
 serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
+# Keep the order of the user's Claude Code settings when adding hooks to them.
+serde_json = { version = "1.0", features = ["preserve_order"] }
 tauri = { version = "2.0", features = ["macos-private-api", "protocol-asset", "tray-icon", "image-png"] }
 
 [build-dependencies]

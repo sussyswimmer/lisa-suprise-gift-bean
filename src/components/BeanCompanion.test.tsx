@@ -185,7 +185,7 @@ describe("chat bubbles", () => {
   const chat = (
     key: string,
     title: string | null,
-    status: "working" | "done" = "working",
+    status: "working" | "failed" | "done" = "working",
   ) => ({
     key,
     source: "chat" as const,
@@ -214,6 +214,25 @@ describe("chat bubbles", () => {
       container.querySelector(".activity-bubble strong")?.textContent,
     ).toBe("Trip ideas");
     expect(container.textContent).toContain("Claude is working…");
+  });
+
+  it("says when the only session it follows failed", () => {
+    const { container } = render(withChats([chat("a", "bean", "failed")]));
+    expect(
+      container.querySelector(".activity-bubble strong")?.textContent,
+    ).toBe("bean");
+    expect(container.textContent).toContain(
+      "Session failed. Open Claude to continue.",
+    );
+  });
+
+  it("marks a failed session next to a running one", () => {
+    const { container } = render(
+      withChats([chat("a", "bean", "failed"), chat("b", "Econ IA")]),
+    );
+    expect(container.querySelector(".chat-failed em")?.textContent).toBe(
+      "failed",
+    );
   });
 
   it("gives every running chat a line and summarises the rest", () => {

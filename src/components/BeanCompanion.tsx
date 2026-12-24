@@ -41,6 +41,7 @@ const MAX_CHAT_ROWS = 3;
 const CHAT_STATUS_LABELS = {
   working: "working",
   attention: "needs you",
+  failed: "failed",
   done: "done",
 } as const;
 
@@ -48,10 +49,12 @@ function chatBubbleFor(chat: ChatActivity, snippet: string | undefined) {
   const detail =
     chat.status === "attention"
       ? "Claude needs you"
-      : chat.status === "done"
-        ? snippet || "Reply is ready!"
-        : snippet ||
-          `${chat.source === "claude_code" ? "Claude Code" : "Claude"} is working…`;
+      : chat.status === "failed"
+        ? "Session failed. Open Claude to continue."
+        : chat.status === "done"
+          ? snippet || "Reply is ready!"
+          : snippet ||
+            `${chat.source === "claude_code" ? "Claude Code" : "Claude"} is working…`;
   return { title: chatName(chat), detail };
 }
 
