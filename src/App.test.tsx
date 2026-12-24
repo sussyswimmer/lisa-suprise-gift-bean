@@ -209,6 +209,59 @@ describe("celebration timing", () => {
   });
 });
 
+describe("celebrations and failures without Claude Desktop", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({
+      toFake: [
+        "setTimeout",
+        "clearTimeout",
+        "setInterval",
+        "clearInterval",
+        "Date",
+      ],
+    });
+    vi.setSystemTime(new Date("2026-09-22T00:00:00Z"));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("stops celebrating when nothing follows a finished turn", () => {
+    restore();
+    render(<App />);
+    event("completed");
+    act(() => vi.advanceTimersByTime(5_900));
+    expect(document.querySelector(".bean-happy")).toBeTruthy();
+    act(() => vi.advanceTimersByTime(200));
+    expect(document.querySelector(".bean-happy")).toBeNull();
+    expect(document.querySelector(".bean-idle")).toBeTruthy();
+  });
+
+  it("shows a failed session beside one that is still working", () => {
+    restore();
+    render(<App />);
+    const send = (session: string, status: string, title: string) =>
+      act(() => {
+        window.dispatchEvent(
+          new CustomEvent("bean-observer-status", {
+            detail: {
+              source: "claude_code",
+              session,
+              status,
+              title,
+              timestamp: "2026-09-22T00:00:00Z",
+            },
+          }),
+        );
+      });
+    send("s1", "working", "perch");
+    send("s2", "failed", "grape");
+    send("s1", "working", "perch");
+    expect(screen.getByText("grape")).toBeTruthy();
+    expect(screen.getByText("failed")).toBeTruthy();
+    act(() => vi.advanceTimersByTime(61_000));
+    expect(screen.queryByText("grape")).toBeNull();
+  });
+});
+
 describe("menu bar and Settings window", () => {
   function handlers() {
     const byName = new Map<string, (event: { payload: unknown }) => void>();

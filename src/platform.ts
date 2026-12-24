@@ -1,3 +1,5 @@
+import { invoke } from "@tauri-apps/api/core";
+
 // `window.isTauri` is only present when the optional global Tauri API is
 // enabled. The module API works without that global, so detect its internal
 // bridge instead and keep the production bundle connected to Rust.
@@ -47,4 +49,18 @@ export function playTone(volume = 60) {
     void context.close();
   };
   osc.stop(context.currentTime + 0.25);
+}
+
+let hookInstall: Promise<unknown> = Promise.resolve();
+
+/**
+ * Installs or updates Bean's Claude Code hooks. Calls run one after another:
+ * the newest preview choice has to be the one that is written last.
+ */
+export function installClaudeCodeHooks(includeContent: boolean) {
+  const run = hookInstall.then(() =>
+    invoke("install_claude_code_hooks", { includeContent }),
+  );
+  hookInstall = run.catch(() => undefined);
+  return run;
 }

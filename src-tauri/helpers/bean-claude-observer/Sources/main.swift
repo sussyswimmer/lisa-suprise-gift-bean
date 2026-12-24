@@ -57,9 +57,9 @@ struct ClaudeCodeSession {
   var title: String? = nil
 }
 
-// Claude Code sessions that are working or waiting on the user. Interrupting
-// Claude Code with Esc fires no Stop hook, so entries expire instead of hiding
-// Claude Desktop activity forever.
+// Claude Code sessions that are working or waiting on the user. Claude Code
+// before 2.1.335 reports nothing when a turn is interrupted with Esc, so
+// entries expire instead of hiding Claude Desktop activity forever.
 var claudeCodeActiveSessions = [String: ClaudeCodeSession]()
 // Sessions that just ended, so a tool result racing their Stop cannot revive them.
 var recentlyEndedClaudeCodeSessions = [String: Date]()
@@ -490,6 +490,16 @@ func resetTrackers(for bundleID: String) {
   trackers = trackers.filter { $0.key != bundleID && !$0.key.hasPrefix(bundleID + "|") }
 }
 
+// A new chat has no address or name until its reply is under way, and is then
+// tracked under its own key. Forget the nameless reply, or the next new chat
+// the user opens would inherit it and be celebrated without a word written.
+func forgetUnnamedReply(bundleID: String, chatKey: String) {
+  guard chatKey != bundleID, trackers[bundleID] != nil else { return }
+  trackers[bundleID]?.sawWorking = false
+  trackers[bundleID]?.quietPolls = 0
+  trackers[bundleID]?.inconclusivePolls = 0
+}
+
 func pruneClaudeCodeSessions(at date: Date = Date()) {
   let expired = claudeCodeActiveSessions.filter { date.timeIntervalSince($0.value.lastEvent) >= claudeCodeSessionTimeout }
   for session in expired.keys { claudeCodeActiveSessions.removeValue(forKey: session) }
@@ -553,11 +563,18 @@ func recordClaudeCodeEvent(session: String, status: String, at date: Date = Date
     guard claudeCodeActiveSessions[session] != nil else { return nil }
     claudeCodeActiveSessions[session]?.lastEvent = date
   case "idle":
-    // Claude Code's idle reminder returns Bean to idle after a turn (nothing
-    // else does when Claude Desktop is closed), unless another session runs.
-    claudeCodeActiveSessions.removeValue(forKey: session)
+    // Claude Code's idle reminder and Esc return Bean to idle after a turn
+    // (nothing else does when Claude Desktop is closed). While another session
+    // runs, only the end of a turn Bean was showing is passed on, so its line
+    // goes away; the main loop then shows the running session again.
+    let wasActive = claudeCodeActiveSessions.removeValue(forKey: session) != nil
     recentlyEndedClaudeCodeSessions[session] = date
-    if !claudeCodeActiveSessions.isEmpty { return nil }
+    if !wasActive && !claudeCodeActiveSessions.isEmpty { return nil }
+  case "stopped":
+    // Closing or clearing a session whose turn already ended stops nothing.
+    let wasActive = claudeCodeActiveSessions.removeValue(forKey: session) != nil
+    recentlyEndedClaudeCodeSessions[session] = date
+    if !wasActive { return claudeCodeActiveSessions.isEmpty ? "idle" : nil }
   default:
     claudeCodeActiveSessions.removeValue(forKey: session)
     recentlyEndedClaudeCodeSessions[session] = date
@@ -608,6 +625,17 @@ func pollClaudeCodeHooks() -> Bool {
   try? handle.truncate(atOffset: 0)
   claudeCodeEventOffset = 0
   return true
+}
+
+// Events queued before this observer started are out of date, and may hold
+// prompt text, so clear them instead of leaving them on disk.
+func discardLeftoverEvents() {
+  guard let handle = try? FileHandle(forUpdating: claudeCodeEventsURL) else { return }
+  defer { try? handle.close() }
+  guard flock(handle.fileDescriptor, LOCK_EX) == 0 else { return }
+  defer { flock(handle.fileDescriptor, LOCK_UN) }
+  try? handle.truncate(atOffset: 0)
+  claudeCodeEventOffset = 0
 }
 
 func observeDesktop(bundleID: String) -> DesktopObservation? {
@@ -672,6 +700,7 @@ func observeDesktop(bundleID: String) -> DesktopObservation? {
   let session = chatSession(url: reading.snapshot.documentURL, title: title)
   let chatKey = session.map { "\(bundleID)|\($0)" } ?? bundleID
   lastChats[bundleID] = VisibleChat(key: chatKey, session: session, title: title)
+  forgetUnnamedReply(bundleID: bundleID, chatKey: chatKey)
   let transitioned = transitionStatus(directStatus(from: reading.snapshot), trackerKey: chatKey)
   let status = transitioned == "idle" && composerIsActive(in: appElement, trackerKey: trackerKey)
     ? "message" : transitioned
@@ -869,6 +898,28 @@ if args.contains("--self-test") {
   precondition(recordClaudeCodeEvent(session: "done", status: "idle") == "idle",
                "The idle reminder must return Bean to idle once no turn is running")
   recentlyEndedClaudeCodeSessions.removeAll()
+  precondition(recordClaudeCodeEvent(session: "one", status: "working") == "working")
+  precondition(recordClaudeCodeEvent(session: "two", status: "working") == "working")
+  precondition(recordClaudeCodeEvent(session: "two", status: "idle") == "idle",
+               "Interrupting one of two sessions must take its line away")
+  precondition(claudeCodePriority()?.session == "one", "The other session keeps running")
+  precondition(recordClaudeCodeEvent(session: "two", status: "stopped") == nil,
+               "Closing a finished session must not hide a running one")
+  precondition(recordClaudeCodeEvent(session: "one", status: "stopped") == "stopped",
+               "A session closed in the middle of a turn was stopped")
+  precondition(recordClaudeCodeEvent(session: "one", status: "stopped") == "idle",
+               "Closing a finished session is not an interruption")
+  recentlyEndedClaudeCodeSessions.removeAll()
+  precondition(transitionStatus("working", trackerKey: "app") == "working")
+  forgetUnnamedReply(bundleID: "app", chatKey: "app")
+  precondition(trackers["app"]?.sawWorking == true, "A chat that still has no name keeps its reply")
+  forgetUnnamedReply(bundleID: "app", chatKey: "app|chat/1")
+  precondition(transitionStatus("idle", trackerKey: "app") == "idle",
+               "Opening a new chat must not celebrate the previous one")
+  try Data("leftover prompt\n".utf8).write(to: claudeCodeEventsURL)
+  discardLeftoverEvents()
+  let leftovers = try Data(contentsOf: claudeCodeEventsURL)
+  precondition(leftovers.isEmpty, "Leftover events must not stay on disk")
   lastEmitted = nil
   precondition(hookStatus("attention_needed", input: Data(#"{"notification_type":"idle_prompt"}"#.utf8)) == "idle")
   precondition(hookStatus("attention_needed", input: Data(#"{"notification_type":"permission_prompt"}"#.utf8)) == "attention_needed")
@@ -995,13 +1046,7 @@ if args.contains("--simulate") {
   }
 }
 
-// Ignore events left over before this observer starts, without discarding the
-// first live prompt when the events file is created later.
-let existingEventsPath = claudeCodeEventsURL.path
-if let attributes = try? FileManager.default.attributesOfItem(atPath: existingEventsPath),
-   let size = attributes[.size] as? NSNumber {
-  claudeCodeEventOffset = size.uint64Value
-}
+discardLeftoverEvents()
 
 // Keep the main run loop alive between polls. AppKit delivers workspace and
 // accessibility notifications through it, and run(until:) returns at once
@@ -1012,7 +1057,13 @@ func waitForNextPoll(_ seconds: TimeInterval) {
   RunLoop.main.run(until: Date().addingTimeInterval(seconds))
 }
 
+// Whether Bean has been told that Claude Desktop is closed.
+var desktopCloseReported = false
+
 while true {
+  // Bean stops this helper when she quits. If she crashed instead, launchd is
+  // the parent now; leave, or this copy would swallow the next Bean's events.
+  if getppid() == 1 { exit(0) }
   let hasClaudeCodeHooks = pollClaudeCodeHooks() || claudeCodeHooksAvailable
   pruneClaudeCodeSessions()
   // Live Claude Code work must not be erased by an idle Desktop, but Desktop
@@ -1038,17 +1089,26 @@ while true {
     emit(observation)
     desktopShown = true
   }
+  if observedApp {
+    desktopCloseReported = false
+  } else {
+    trackers.removeAll()
+    lastChats.removeAll()
+    // Claude Desktop is closed, perhaps in the middle of a reply that can no
+    // longer finish. Say so once even with Claude Code hooks installed, but
+    // not over a turn that ended a moment ago; without hooks, keep saying it.
+    let turnJustEnded = claudeCodeHoldsStatus && claudeCodeActiveSessions.isEmpty
+    if !hasClaudeCodeHooks || (!desktopCloseReported && !turnJustEnded) {
+      emit("system", nil, "unavailable", reason: "claude_not_running")
+      desktopCloseReported = true
+    }
+  }
   // Once Desktop goes quiet, show the Claude Code state that other activity
   // covered up. The app holds anything that arrives during a celebration and
   // applies it afterwards, so this can be sent right away.
   if !desktopShown, let priority = claudeCodePriority(), !claudeCodeStatusShown(priority) {
     emit("claude_code", priority.session == "unknown" ? nil : priority.session, priority.status,
          title: claudeCodeActiveSessions[priority.session]?.title)
-  }
-  if !observedApp && !hasClaudeCodeHooks {
-    trackers.removeAll()
-    lastChats.removeAll()
-    emit("system", nil, "unavailable", reason: "claude_not_running")
   }
   waitForNextPoll(1)
 }
