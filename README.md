@@ -59,6 +59,6 @@ npx tauri build
 
 Pause, completion sound, and Code preview preferences persist locally. Disabling previews immediately clears the visible snippet and updates the hook configuration. Hook installation preserves unrelated Claude Code commands, the order of your settings, and a linked `settings.json`, and leaves the file alone when nothing changed. The event fields follow the [Claude Code hooks reference](https://code.claude.com/docs/en/hooks).
 
-The GitHub workflow creates unsigned Apple Silicon and Intel DMGs with SHA-256 checksums, and pushing a `v*` tag publishes them as a pre-release using `release-notes/<tag>.md`. While Actions cannot run macOS jobs, `scripts/release-mac.sh <tag>` builds, checks, and publishes the same release from a Mac. A normal signed/notarized gift release still needs Apple Developer credentials.
+The GitHub workflow creates unsigned Apple Silicon and Intel DMGs with SHA-256 checksums, and pushing a `v*` tag publishes them as a pre-release using `release-notes/<tag>.md` once both builds have passed. While Actions cannot run macOS jobs, `scripts/release-mac.sh <tag>` builds, checks, and publishes the same release from a Mac. A normal signed/notarized gift release still needs Apple Developer credentials.
 
 
